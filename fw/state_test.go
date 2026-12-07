@@ -83,6 +83,31 @@ func TestWatchdogLeaseClampsAndRoundsRemainingUp(t *testing.T) {
 	}
 }
 
+func TestRadioRecoveryDisarmRequiresNewLeaseAndChannelWrites(t *testing.T) {
+	var state controllerState
+	state.write(spec.RegWatchdog, 60, false, 1)
+	for _, tag := range spec.ChannelTags {
+		state.write(tag, 50, false, 2)
+	}
+
+	state.disarm()
+	if got, _, _ := state.read(spec.RegWatchdog, 3); got != 0 {
+		t.Fatalf("recovery retained a watchdog lease: %d", got)
+	}
+	if changed, _ := state.write(spec.RegChannel1, 75, false, 4); changed {
+		t.Fatal("channel write before lease renewal changed the output")
+	}
+	state.write(spec.RegWatchdog, 60, false, 5)
+	for _, tag := range spec.ChannelTags {
+		if got, _, _ := state.read(tag, 6); got != 0 {
+			t.Errorf("lease renewal restored channel tag %d to %d", tag, got)
+		}
+	}
+	if changed, _ := state.write(spec.RegChannel1, 75, false, 7); !changed {
+		t.Fatal("fresh channel write after lease renewal did not change the output")
+	}
+}
+
 func TestControllerWatchdogSafetyLifecycle(t *testing.T) {
 	const now = int64(1_000)
 	var state controllerState

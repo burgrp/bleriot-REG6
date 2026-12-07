@@ -19,6 +19,10 @@ type controllerState struct {
 	watchdog watchdogLease
 }
 
+func (state *controllerState) disarm() {
+	*state = controllerState{}
+}
+
 func (state *controllerState) read(tag uint16, now int64) (value int32, null, forceOff bool) {
 	forceOff = state.expireWatchdog(now)
 	if tag == spec.RegWatchdog {

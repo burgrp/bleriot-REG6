@@ -47,10 +47,9 @@ func Run(provisioning node.Provisioning, _ spec.Config) {
 		return
 	}
 
-	bleNode, err := pan211x.StartNode(provisioning, pinRadioSCK, pinRadioData, pinRadioCS, device)
+	bleNode, err := pan211x.StartNodeWithRecoveryHook(provisioning, pinRadioSCK, pinRadioData, pinRadioCS, device, device.disableOutputs)
 	if err != nil {
-		println("failed to start BleRiot node: " + err.Error())
-		device.runOffline()
+		halt(device, "failed to create BleRiot node: "+err.Error())
 		return
 	}
 
@@ -119,21 +118,9 @@ func (device *Device) writeLEDFrame(frame [channelCount]color.RGBA) error {
 	return nil
 }
 
-func (device *Device) runOffline() {
-	device.state.channels.clear()
+func (device *Device) disableOutputs() {
+	device.state.disarm()
 	device.pwm.off()
-	for {
-		if err := device.syncStatus(false, true); err != nil {
-			halt(device, "failed to update offline status: "+err.Error())
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
-		if err := device.syncStatus(false, false); err != nil {
-			halt(device, "failed to update offline status: "+err.Error())
-			return
-		}
-		time.Sleep(800 * time.Millisecond)
-	}
 }
 
 func sameLEDFrame(left, right [channelCount]color.RGBA) bool {
@@ -147,8 +134,7 @@ func sameLEDFrame(left, right [channelCount]color.RGBA) bool {
 
 func halt(device *Device, message string) {
 	if device != nil {
-		device.state.channels.clear()
-		device.pwm.off()
+		device.disableOutputs()
 	}
 	pinStatusLED.Low()
 	println(message)

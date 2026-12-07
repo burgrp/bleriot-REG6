@@ -76,17 +76,33 @@ channel writes but does not restore cleared levels; every active channel needs
 a fresh SET. While the radio remains online and the watchdog is expired, only
 D2 blinks pure blue using the BleRiot heartbeat phase.
 
-The node starts offline. If no valid packet has arrived, or packets stop for
-more than five seconds, firmware clears all six retained levels and forces both
-timers to update with 0% duty immediately. D1 then pulses orange-red for 200 ms
-once per second; D2-D6 remain off. A radio initialization failure follows the
-same safe output and heartbeat behavior. Reconnection does not restore old
-levels: each active channel requires a fresh SET. This RF-offline indication
-has priority over the online watchdog-expired indication.
+The node starts offline. After valid reception stops for the configured
+timeout (10 seconds by default), firmware clears all six channels.
+D1 pulses orange-red for 200 ms each second.
+This indication has priority over blue D2.
+
+The [shared BleRiot adapter](https://github.com/burgrp/bleriot/tree/main/lib/node/pan211x)
+handles PAN2110 recovery. It reinitializes the radio after 30 seconds
+without a locally completed reply transmission.
+After an initialization failure, it retries after five seconds.
+Before recovery, REG6 clears PWM outputs and cancels the watchdog lease.
+Output operation requires a new positive watchdog write and fresh channel commands.
+RTT reports a reply timeout after previous contact and the first
+initialization error in each series. Verify restored contact at the hub.
 
 ## Build And Run
 
-The module uses released BleRiot and TinyGo driver modules pinned in `fw/go.mod`.
+The prepared recovery version uses released PAN211x `v1.0.2` and
+BleRiot `lib v1.14.0` modules from `fw/go.mod`.
+`go mod tidy` and `go test ./...` passed with `GOWORK=off`.
+The target firmware tag, `fw/v0.2.3`, is not yet published.
+Use only released dependencies with `GOWORK=off`.
+Do not use `replace`, `go.work`, or local module copies as dependencies.
+Preparation used `GOPROXY=direct` and a temporary
+`GONOSUMDB=github.com/burgrp/tinygo-drivers/pan211x` exception because public
+checksum verification was unavailable for the driver.
+The public database verified the BleRiot library.
+`fw/go.sum` contains the dependency checksums.
 Install TinyGo and the PY32 pyOCD pack, then run:
 
 ```sh
@@ -140,14 +156,15 @@ Perform initial validation with low-voltage loads only and no mains connected:
    GETs return zero, and only D2 blinks pure blue. Confirm channel SETs remain
    ineffective until the watchdog is re-armed, and that re-arming alone does
    not restore outputs.
-5. Set all channels nonzero, stop RF traffic for more than five seconds, and
-   verify every PWM output goes low and only D1 pulses orange-red for 200 ms per
-   second, even after the watchdog expires.
-6. Restore RF traffic without sending SETs and confirm all outputs remain off.
-   Re-arm the watchdog, send fresh channel SETs, and verify only those channels
-   resume.
-7. Repeat power-up with the PAN2110 unavailable or misconfigured and confirm
-   all PWM outputs remain low while the offline heartbeat continues.
+5. Set nonzero channel levels and stop RF traffic for at least 30 seconds.
+   Verify that outputs go low and D1 pulses orange-red.
+   Verify the radio recovery attempt in RTT.
+6. Restore RF traffic without writes and verify that outputs stay low.
+   Verify that lease renewal alone does not enable outputs.
+   Only fresh channel commands may change outputs.
+7. With PAN2110 unavailable at startup, verify zero PWM, orange-red D1,
+   and the first initialization error in RTT.
+   Make the radio available and verify restored hub contact without a node restart.
 
 After logic-level validation, verify the complete channel output stages and
 load polarity against the schematic before connecting actual SSR loads.
